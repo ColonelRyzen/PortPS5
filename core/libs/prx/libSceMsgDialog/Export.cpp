@@ -15,6 +15,7 @@
 
 #include "SceTypes.hpp"
 #include "prx/libc/include/General.hpp"
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -318,6 +319,8 @@ int APS5_VABI sceMsgDialogOpen(const void* param) noexcept {
     g_pollsLeft = kPollsBeforeFinish;
     g_result = {};
     g_status = kStatusRunning;
+    // dialog.open counts real dialog opens: sceMsgDialogInitialize is library setup, not an open.
+    PortPS5_Telemetry_Event_nid_no_patch("dialog.open", "kind", static_cast<double>(g_mode));
     RegisterCommonDialogActive_nid_no_patch(true);
     return kOk;
 }

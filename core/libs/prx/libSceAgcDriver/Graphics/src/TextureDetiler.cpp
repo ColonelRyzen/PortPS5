@@ -1,3 +1,5 @@
+// Detiles guest texture data through a precompiled compute pipeline, cached by layout key.
+// Host-side only; no guest-visible ABI.
 #include "prx/libSceAgcDriver/Graphics/include/TextureDetiler.hpp"
 #include "prx/libSceAgcDriver/Graphics/shaders/TextureDetile_spv.h"
 #include <algorithm>
@@ -6,6 +8,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 
 namespace AgcDriver::Graphics {
 
@@ -110,6 +114,8 @@ VkPipeline TextureDetiler::pipeline(TextureTileMode tileMode, std::uint32_t elem
     createInfo.layout = pipelineLayout;
     VkPipeline result = VK_NULL_HANDLE;
     Check(context.Function<PFN_vkCreateComputePipelines>("vkCreateComputePipelines")(context.device, context.pipelineCache, 1, &createInfo, nullptr, &result), "vkCreateComputePipelines");
+    // Fresh creation (the cache lookup above returned early on a hit): counts real creations.
+    PortPS5_Telemetry_Event_nid_no_patch("pipeline.create", nullptr, 0);
     pipelines.emplace_back(key, result);
     return result;
 }

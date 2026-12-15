@@ -13,6 +13,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 
 extern "C" {
 int APS5_VABI sceMsgDialogInitialize(void) noexcept;
@@ -361,6 +366,43 @@ TEST_F(MsgDialogTest, CommonDialogActiveFlagTracksRunningDialog) {
     EXPECT_TRUE(IsAnyCommonDialogActive_nid_no_patch());
     ASSERT_EQ(sceMsgDialogTerminate(), 0);
     EXPECT_FALSE(IsAnyCommonDialogActive_nid_no_patch());
+}
+
+/** Counts dialog.open records in the run's telemetry JSONL (line count, so a malformed record
+ *  would still count, but the exact match pins the event name and the mode-1 kind). */
+static int CountDialogOpen(const std::filesystem::path& dir) {
+    std::ifstream in(dir / "logs" / "telemetry.jsonl");
+    int n = 0;
+    for (std::string l; std::getline(in, l);) {
+        if (l.find("{\"ev\":\"dialog.open\",\"kind\":1}") != std::string::npos) ++n;
+    }
+    return n;
+}
+
+// End-to-end proof of the telemetry wiring on disk: sceMsgDialogOpen emits dialog.open with
+// the dialog mode, and Initialize alone does not. This test owns the whole telemetry lifecycle
+// in order because the runtime is a process singleton and sibling tests drive the state machine
+// without telemetry. It fails when the Export.cpp call is absent (and pins that Initialize
+// alone writes nothing).
+TEST_F(MsgDialogTest, DialogOpenEmitsTelemetryEventInitializeDoesNot) {
+    const auto dir = std::filesystem::temp_directory_path() / "portps5_msgdialog_telemetry_test";
+    std::filesystem::remove_all(dir);
+    // EXPECT (never ASSERT) before the cleanup block: an early return would skip Shutdown and
+    // leave the process-singleton runtime running with the test file handle open.
+    EXPECT_TRUE(PortPS5_Telemetry_Start_nid_no_patch(dir.string().c_str(), 1280, 720, 0, "none"));
+
+    Param p = UserParam(0);
+    EXPECT_EQ(sceMsgDialogInitialize(), 0);
+    EXPECT_EQ(CountDialogOpen(dir), 0) << "Initialize must not emit dialog.open";
+
+    EXPECT_EQ(sceMsgDialogOpen(&p), 0);
+    EXPECT_EQ(PollToEnd(), kFinished);
+    EXPECT_EQ(CountDialogOpen(dir), 1) << "the RUNNING transition must emit exactly one";
+
+    PortPS5_Telemetry_Shutdown_nid_no_patch(0, 0);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);  // Shutdown must release the file handle
+    EXPECT_FALSE(ec) << ec.message();
 }
 
 }  // namespace

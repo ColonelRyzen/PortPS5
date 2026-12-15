@@ -21,6 +21,7 @@
 #include "prx/libSceAgcDriver/Graphics/include/TextureCache.hpp"
 #include "prx/libSceAgcDriver/Graphics/include/PipelineCache.hpp"
 #include "prx/libc/include/General.hpp"
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 #include <SDL_loadso.h>
 #include <SDL_error.h>
 #include <spirv/unified1/spirv.hpp>
@@ -44,6 +45,15 @@ void check(VkResult result, const char* operation) {
 
 void require(bool condition, const char* reason) {
     if (!condition) throw std::runtime_error(std::string("Vulkan presentation: ") + reason);
+}
+
+// Watchdog diagnostics hook: runs on the watchdog thread just before a stall abort. It emits
+// one event; the Event path serialises on the log lock, which the runtime's own softlock record
+// already takes on the same trip path (Telemetry.hpp threading note), so this hook adds no new
+// lock exposure. No atomic pending-count exists on this class today, so it emits a liveness
+// marker instead of queue state.
+void WatchdogDiagnosticsHook() {
+    PortPS5_Telemetry_Event_nid_no_patch("queue.state", "hook_alive", 1);
 }
 
 }
@@ -525,6 +535,15 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window) : state(std::make_u
         check(state->DeviceFunction<PFN_vkAllocateCommandBuffers>("vkAllocateCommandBuffers")(state->device, &allocation, &state->clearCommands), "vkAllocateCommandBuffers");
         state->scaler = std::make_unique<PresentationScaler>(graphicsContext(), VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM);
         state->rgbaScaler = std::make_unique<PresentationScaler>(graphicsContext(), VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM);
+        // Telemetry Start: the windowed path is the run the compat tooling reports on (a
+        // no-window construction has no run to attribute yet). Every parameter is genuinely
+        // knowable at this point - real drawable size, config install dir, cache state.
+        PortPS5_Telemetry_Start_nid_no_patch(
+            PortPS5_Config_Loader_Get_nid_no_patch().installDir.c_str(),
+            static_cast<int>(drawableWidth), static_cast<int>(drawableHeight),
+            0,               // warmCache: no persisted records exist today - M2 hook
+            "wasapi-default");  // fixed host default audio device today
+        PortPS5_Telemetry_SetDiagnosticsHook_nid_no_patch(&WatchdogDiagnosticsHook);
     }
 }
 
@@ -717,6 +736,7 @@ void VulkanDevice::present(std::uint32_t width, std::uint32_t height, bool opaqu
     timing.Mark("command_record_scale");
     check(state->DeviceFunction<PFN_vkQueueSubmit>("vkQueueSubmit")(state->queue, 1, &submit, state->renderFence), "vkQueueSubmit clear");
     timing.Mark("queue_submit");
+    const auto telemetrySubmitTime = FrameTiming::Clock::now();  // video latency window start
     check(wait(state->device, 1, &state->renderFence, VK_TRUE, std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences clear");
     timing.Mark("render_fence_wait");
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -727,6 +747,11 @@ void VulkanDevice::present(std::uint32_t width, std::uint32_t height, bool opaqu
     present.pImageIndices = &index;
     state->swapchainState.ProcessResult(state->DeviceFunction<PFN_vkQueuePresentKHR>("vkQueuePresentKHR")(state->queue, &present), "vkQueuePresentKHR");
     timing.Mark("queue_present");
+    PortPS5_Telemetry_NotePresent_nid_no_patch();
+    // Video latency here is submit-return to present-return wall time; no queued-image term
+    // on this synchronous path today.
+    PortPS5_Telemetry_SetVideoLatencyMs_nid_no_patch(
+        std::chrono::duration<double, std::milli>(FrameTiming::Clock::now() - telemetrySubmitTime).count());
 }
 
 ShaderRecompiler::SpirvTarget VulkanDevice::Target() const {
@@ -868,6 +893,7 @@ void VulkanDevice::Dispatch(const ShaderRecompiler::RecompileResult& shader, std
         pipelineInfo.layout = layout;
         check(state->DeviceFunction<PFN_vkCreateComputePipelines>("vkCreateComputePipelines")(state->device, context.pipelineCache, 1, &pipelineInfo, nullptr, &pipeline), "vkCreateComputePipelines");
         timing.Mark("pipeline_create");
+        PortPS5_Telemetry_Event_nid_no_patch("pipeline.create", nullptr, 0);  // fresh creation site: counts real creations for the cold/warm split
         VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         allocation.commandPool = state->pool;
         allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;

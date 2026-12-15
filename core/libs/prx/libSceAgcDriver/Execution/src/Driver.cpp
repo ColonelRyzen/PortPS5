@@ -1,3 +1,6 @@
+// AGC driver command processing: consumes guest submissions and drives the recompiler, the
+// pipeline caches and presentation. Host-side only; guest-visible exports keep the SCE ABI,
+// while telemetry calls into libc use the verbatim _nid_no_patch imports (build-toolchain.md).
 #include "prx/libSceAgcDriver/Execution/include/Driver.hpp"
 #include "prx/libSceAgcDriver/Execution/include/PerformanceTimer.hpp"
 #include "prx/libSceAgcDriver/Execution/include/GuestMemory.hpp"
@@ -9,6 +12,7 @@
 #include "prx/libSceAgcDriver/Graphics/include/ShaderInputState.hpp"
 #include "prx/libc/include/Shutdown.hpp"
 #include "prx/libSceAgcDriver/Execution/include/MemoryAccessScope.hpp"
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 #include "prx/libc/include/GuestMemoryTracking.hpp"
 #include <bit>
 #include <algorithm>
@@ -369,6 +373,7 @@ private:
         timing.Mark("request_memory");
         const auto compiled = ShaderRecompiler::Recompile(request);
         timing.Mark(compiled.cacheHit ? "shader_cache_hit" : "shader_compile");
+        if (!compiled.cacheHit) PortPS5_Telemetry_Event_nid_no_patch("spirv.compile", nullptr, 0);  // miss => the recompile actually ran; a hit returns without compiling
         std::vector<Graphics::GuestMemorySnapshot> snapshots;
         for (const auto& region : captured) snapshots.push_back({region.guestAddress, region.bytes});
         timing.Mark("snapshots");
@@ -498,6 +503,7 @@ private:
             shaderTiming.Mark("request_memory");
             results.push_back(ShaderRecompiler::Recompile(request));
             shaderTiming.Mark(results.back().cacheHit ? "cache_hit" : "compile");
+            if (!results.back().cacheHit) PortPS5_Telemetry_Event_nid_no_patch("spirv.compile", nullptr, 0);  // miss => the recompile actually ran; a hit returns without compiling
             const auto& result = results.back();
             if (!drawParameters.indexed && i == 0) {
                 const auto offsetValue = [&](std::int32_t sgpr) {

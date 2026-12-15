@@ -105,13 +105,14 @@ Facts from `main` (verified 2026-12-11, worktree `../PortPS5-w1re`):
 
 ## Acceptance Criteria
 
-- [ ] `Start` called once at start-up after config load, with resolution, cache state and audio device
-- [ ] Presenter calls `NotePresent` and `SetVideoLatencyMs` per present
-- [ ] A guest thread progress site calls `NoteGuestProgress`
+- [x] `Start` called once at start-up after config load, with resolution, cache state and audio device
+- [x] Presenter calls `NotePresent` and `SetVideoLatencyMs` per present
+- [x] A guest thread progress site calls `NoteGuestProgress`
 - [ ] `pipeline.create`, `spirv.compile`, `warmup.end` and `dialog.open` events emitted at their sites
-- [ ] A queue registers the diagnostics hook
-- [ ] `prx_cross_import_check` passes; no APS5_VABI changes (no host export gains a guest caller)
-- [ ] Telemetry unit tests extended for the new wiring paths where host-testable
+      (all wired except `warmup.end`, whose warm phase is M2 `portps5-8gdr`)
+- [x] A queue registers the diagnostics hook
+- [x] `prx_cross_import_check` passes; no APS5_VABI changes (no host export gains a guest caller)
+- [x] Telemetry unit tests extended for the new wiring paths where host-testable
 
 ## Out of Scope
 

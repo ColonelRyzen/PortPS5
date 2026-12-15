@@ -3,6 +3,7 @@
 // failure or destruction. Host-side only; no guest-visible ABI.
 #include "prx/libSceAgcDriver/Graphics/include/Pipeline.hpp"
 #include "prx/libSceAgcDriver/Graphics/include/VertexInput.hpp"
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -163,6 +164,8 @@ Pipeline::Pipeline(const Context& context, const State& state, const RenderTarge
         pipelineInfo.layout = layout;
         pipelineInfo.renderPass = renderPass;
         Check(context.Function<PFN_vkCreateGraphicsPipelines>("vkCreateGraphicsPipelines")(context.device, context.pipelineCache, 1, &pipelineInfo, nullptr, &pipeline), "vkCreateGraphicsPipelines");
+        // Fresh creation: counts real pipeline creations for the cold/warm split.
+        PortPS5_Telemetry_Event_nid_no_patch("pipeline.create", nullptr, 0);
     } catch (...) {
         release();
         throw;

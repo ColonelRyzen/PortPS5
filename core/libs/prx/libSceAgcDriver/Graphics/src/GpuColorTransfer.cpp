@@ -1,8 +1,11 @@
+// Colour-transfer path of the graphics subsystem: runs the precompiled compute shader over
+// guest buffers through its own pipeline. Host-side only; no guest-visible ABI.
 #include "prx/libSceAgcDriver/Graphics/include/GpuColorTransfer.hpp"
 #include "prx/libSceAgcDriver/Graphics/shaders/ColorTransfer_spv.h"
 #include "prx/libSceAgcDriver/Execution/include/GuestMemory.hpp"
 #include <array>
 #include <cstring>
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
 #include "prx/libSceAgcDriver/Execution/include/PerformanceTimer.hpp"
 
 namespace AgcDriver::Graphics {
@@ -36,6 +39,8 @@ GpuColorTransfer::GpuColorTransfer(const Context& context) : context(context) {
         pipelineInfo.stage.pName = "main";
         pipelineInfo.layout = pipelineLayout;
         Check(context.Function<PFN_vkCreateComputePipelines>("vkCreateComputePipelines")(context.device, context.pipelineCache, 1, &pipelineInfo, nullptr, &pipeline), "vkCreateComputePipelines color transfer");
+        // Fresh creation: counts real pipeline creations for the cold/warm split.
+        PortPS5_Telemetry_Event_nid_no_patch("pipeline.create", nullptr, 0);
         context.Function<PFN_vkDestroyShaderModule>("vkDestroyShaderModule")(context.device, module, nullptr);
         module = VK_NULL_HANDLE;
         const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};

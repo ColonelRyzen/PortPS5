@@ -25,6 +25,8 @@
 #include <chrono>
 #include <thread>
 
+#include "prx/libc/include/telemetry/TelemetryRuntime.hpp"
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -99,12 +101,17 @@ inline Deadline AbsoluteToDeadline(std::int64_t sec, std::int64_t nsec, bool mon
     return Deadline{absNanos, !monotonic};
 }
 
+// threading.md assigns the watchdog's guest-progress heartbeat to this single wake core: a
+// delivered wake IS the guest-visible forward step. Cost is one atomic store, and the export
+// no-ops before Start.
 inline void WakeSingle(volatile void* addr) noexcept {
     WakeByAddressSingle(const_cast<void*>(addr));
+    PortPS5_Telemetry_NoteGuestProgress_nid_no_patch();
 }
 
 inline void WakeAll(volatile void* addr) noexcept {
     WakeByAddressAll(const_cast<void*>(addr));
+    PortPS5_Telemetry_NoteGuestProgress_nid_no_patch();
 }
 
 // Waits on address until woken by WakeByAddress* or value changes, or deadline expires.
@@ -194,14 +201,17 @@ inline Deadline AbsoluteToDeadline(std::int64_t sec, std::int64_t nsec, bool mon
     return Deadline{absNanos, !monotonic};
 }
 
+// Same heartbeat as the Windows section: the delivered wake is the guest-visible forward step.
 inline void WakeSingle(volatile void* addr) noexcept {
     (void)addr;
     std::this_thread::yield();
+    PortPS5_Telemetry_NoteGuestProgress_nid_no_patch();
 }
 
 inline void WakeAll(volatile void* addr) noexcept {
     (void)addr;
     std::this_thread::yield();
+    PortPS5_Telemetry_NoteGuestProgress_nid_no_patch();
 }
 
 inline bool WaitOnce(volatile void* addr, const void* expected, std::size_t size,
